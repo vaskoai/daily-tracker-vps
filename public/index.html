@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Daily Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
+  background: #fff;
+  color: #1a1a1a;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 24px;
+  border-bottom: 1px solid #f0f0f0;
+  flex-shrink: 0;
+}
+h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.3px; }
+.view-btn {
+  font-size: 13px; font-weight: 500;
+  color: #1a1a1a; background: #f5f5f5;
+  border: none; padding: 6px 14px;
+  border-radius: 20px; cursor: pointer;
+  transition: background 0.15s;
+}
+.view-btn:hover { background: #ebebeb; }
+.layout { display: flex; flex: 1; overflow: hidden; }
+
+/* Sidebar */
+.sidebar {
+  width: 260px; flex-shrink: 0;
+  border-right: 1px solid #f0f0f0;
+  display: flex; flex-direction: column;
+}
+.search-box { padding: 10px 12px; border-bottom: 1px solid #f0f0f0; }
+.search-box input {
+  width: 100%; padding: 7px 11px; font-size: 13px; font-family: inherit;
+  background: #f5f5f5; border: none; border-radius: 8px; outline: none; color: #1a1a1a;
+}
+.search-box input::placeholder { color: #aaa; }
+.list { flex: 1; overflow-y: auto; }
+.list-item {
+  padding: 11px 14px; cursor: pointer;
+  border-bottom: 1px solid #f9f9f9;
+  transition: background 0.1s;
+}
+.list-item:hover { background: #fafafa; }
+.list-item.active { background: #f3f3f3; }
+.item-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.item-date { font-size: 13px; font-weight: 500; }
+.item-badge {
+  font-size: 11px; font-weight: 500;
+  padding: 2px 7px; border-radius: 10px;
+  background: #f0f0f0; color: #666;
+}
+.item-badge.evening { background: #1a1a1a; color: #fff; }
+.item-preview { font-size: 12px; color: #999; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* Main */
+.main { flex: 1; overflow-y: auto; }
+.pane { padding: 36px 44px; max-width: 700px; }
+.pane-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: #bbb; font-size: 14px; }
+.entry-title { font-size: 22px; font-weight: 600; letter-spacing: -0.5px; margin-bottom: 6px; }
+.entry-meta-bar { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #aaa; margin-bottom: 18px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 24px; }
+.tag { font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 12px; }
+.tag-pos { background: #e0f7e9; color: #1a7a35; }
+.tag-neg { background: #ede9f7; color: #4444a0; }
+.tag-anx { background: #fff3e0; color: #9a5000; }
+.tag-ref { background: #f5f5f5; color: #555; }
+.entry-body { font-size: 15px; line-height: 1.8; color: #1a1a1a; }
+
+/* Insights */
+.insights { padding: 32px 44px; max-width: 680px; display: none; }
+.insights.on { display: block; }
+.stats-row { display: flex; gap: 32px; padding: 18px 0; border-top: 1px solid #f0f0f0; border-bottom: 1px solid #f0f0f0; margin-bottom: 36px; }
+.stat-val { font-size: 26px; font-weight: 600; letter-spacing: -0.5px; display: block; }
+.stat-lbl { font-size: 12px; color: #aaa; margin-top: 2px; display: block; }
+.chart-section { margin-bottom: 40px; }
+.chart-label { font-size: 14px; font-weight: 600; margin-bottom: 14px; letter-spacing: -0.2px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Daily Tracker</h1>
+  <button class="view-btn" id="viewBtn" onclick="toggleView()">Insights</button>
+</header>
+
+<div class="layout">
+  <div class="sidebar">
+    <div class="search-box">
+      <input type="text" id="search" placeholder="Search…" oninput="renderList()">
+    </div>
+    <div class="list" id="list"></div>
+  </div>
+
+  <div class="main" id="journalView">
+    <div id="pane" class="pane-empty">Select an entry to read</div>
+  </div>
+
+  <div class="main" id="insightsView" style="display:none">
+    <div class="insights on" id="insightsPane">
+      <div class="stats-row" id="statsRow"></div>
+      <div class="chart-section">
+        <div class="chart-label">Mood Over Time</div>
+        <canvas id="moodChart"></canvas>
+      </div>
+      <div class="chart-section">
+        <div class="chart-label">Most Used Words</div>
+        <canvas id="wordChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const POS = new Set(['excited','great','amazing','happy','energized','motivated','proud','optimistic','good','love','grateful','fantastic','brilliant','productive','clear','focused','confident','wonderful','thrilled','joy','success','achieve','win','flow','aligned','strong','alive','vibrant','progress','breakthrough','forward','inspired','incredible','pumped','satisfied','accomplished','refreshed','calm','peaceful','eager','ready','powerful','creative']);
+const NEG = new Set(['sad','difficult','hard','frustrated','tired','exhausted','anxious','worried','disappointed','lonely','lost','overwhelmed','stressed','scared','doubt','confused','numb','empty','drained','heavy','struggle','failure','behind','stuck','avoidance','bored','restless','low','distance','missed','failed','rejected','rejection','lonely','unsure','uncertain','distant','distracted','absent','bleh','meh','off','weird']);
+const ANX = new Set(['anxious','worried','nervous','scared','uncertain','doubt','overthinking','tense','fear','stress','unsettled','uneasy','restless']);
+const REF = new Set(['thinking','wondering','reflecting','processing','noticing','realizing','learning','observing','questioning','maybe','perhaps','somehow','pattern','insight','realize','understand','clarity','truth']);
+const STOP = new Set(['the','a','an','and','or','but','in','on','at','to','for','of','with','i','me','my','it','is','was','be','have','had','do','did','so','that','this','what','how','we','you','he','she','they','them','their','there','here','if','then','just','like','kind','up','out','from','about','very','really','think','know','yeah','bit','some','also','more','even','when','all','not','no','can','will','would','should','could','been','are','were','has','into','as','by','am','got','get','went','going','go','want','back','now','day','today','morning','evening','actually','something','things','little','much','still','already','after','before','because','feel','felt','want','said','its','it\'s','one','two','three','four','five','then','than','so','but','which','who','him','her','his']);
+
+let allEntries = [];
+let moodInst = null, wordInst = null;
+let insightsMode = false;
+
+function detectEmotions(text) {
+  const words = text.toLowerCase().match(/\b\w+\b/g) || [];
+  let pos = 0, neg = 0;
+  const tags = new Set();
+  for (const w of words) {
+    if (POS.has(w)) { pos++; tags.add('positive'); }
+    if (NEG.has(w)) { neg++; tags.add('low'); }
+    if (ANX.has(w)) tags.add('anxious');
+    if (REF.has(w)) tags.add('reflective');
+  }
+  if (pos > neg * 1.5 && pos > 2) tags.add('energized');
+  if (neg > pos * 1.5 && neg > 2) tags.add('heavy');
+  tags.delete('low');
+  if (neg > pos) tags.add('struggling');
+  return [...tags].slice(0, 5);
+}
+
+function moodScore(text) {
+  const words = text.toLowerCase().match(/\b\w+\b/g) || [];
+  let s = 0;
+  for (const w of words) {
+    if (POS.has(w)) s++;
+    if (NEG.has(w)) s--;
+  }
+  return Math.max(-5, Math.min(5, s));
+}
+
+function topWords(entries) {
+  const freq = {};
+  for (const e of entries) {
+    const words = e.text.toLowerCase().match(/\b[a-z]{4,}\b/g) || [];
+    for (const w of words) {
+      if (!STOP.has(w)) freq[w] = (freq[w] || 0) + 1;
+    }
+  }
+  return Object.entries(freq).sort((a,b) => b[1]-a[1]).slice(0, 12);
+}
+
+function fmtDate(d) {
+  const [y,m,day] = d.split('-').map(Number);
+  return new Date(y,m-1,day).toLocaleDateString('en-GB', {month:'short',day:'numeric'});
+}
+
+function fmtDateFull(d) {
+  const [y,m,day] = d.split('-').map(Number);
+  return new Date(y,m-1,day).toLocaleDateString('en-GB', {weekday:'long',month:'long',day:'numeric',year:'numeric'});
+}
+
+function renderList() {
+  const q = document.getElementById('search').value.toLowerCase();
+  const filtered = q
+    ? allEntries.filter(e => e.text.toLowerCase().includes(q))
+    : allEntries;
+  document.getElementById('list').innerHTML = filtered.map(e => `
+    <div class="list-item" id="li-${e.id}" onclick="show('${e.date}','${e.type}')">
+      <div class="item-meta">
+        <span class="item-date">${fmtDate(e.date)}</span>
+        <span class="item-badge ${e.type}">${e.type === 'morning' ? '○ Morning' : '● Evening'}</span>
+      </div>
+      <div class="item-preview">${e.text.slice(0,90)}…</div>
+    </div>
+  `).join('');
+}
+
+function show(date, type) {
+  document.querySelectorAll('.list-item').forEach(el => el.classList.remove('active'));
+  const li = document.getElementById(`li-${date}-${type}`);
+  if (li) { li.classList.add('active'); li.scrollIntoView({block:'nearest'}); }
+  const e = allEntries.find(x => x.date === date && x.type === type);
+  if (!e) return;
+  const emotions = detectEmotions(e.text);
+  const tagHtml = emotions.map(em => {
+    let cls = 'tag-ref';
+    if (['positive','energized'].includes(em)) cls = 'tag-pos';
+    else if (['struggling','heavy'].includes(em)) cls = 'tag-neg';
+    else if (em === 'anxious') cls = 'tag-anx';
+    return `<span class="tag ${cls}">${em}</span>`;
+  }).join('');
+  document.getElementById('pane').className = 'pane';
+  document.getElementById('pane').innerHTML = `
+    <div class="entry-title">${fmtDateFull(e.date)}</div>
+    <div class="entry-meta-bar">
+      <span>${e.type === 'morning' ? '○ Morning' : '● Evening'}</span>
+      <span>·</span>
+      <span>${e.wordCount} words</span>
+    </div>
+    <div class="tags">${tagHtml}</div>
+    <div class="entry-body">${e.text.replace(/\n/g,'<br>')}</div>
+  `;
+}
+
+function toggleView() {
+  insightsMode = !insightsMode;
+  document.getElementById('journalView').style.display = insightsMode ? 'none' : '';
+  document.getElementById('insightsView').style.display = insightsMode ? '' : 'none';
+  document.getElementById('viewBtn').textContent = insightsMode ? 'Journal' : 'Insights';
+  if (insightsMode) buildInsights();
+}
+
+async function buildInsights() {
+  const res = await fetch('/api/stats');
+  const stats = await res.json();
+  document.getElementById('statsRow').innerHTML = `
+    <div><span class="stat-val">${stats.total}</span><span class="stat-lbl">entries</span></div>
+    <div><span class="stat-val">${stats.days}</span><span class="stat-lbl">days tracked</span></div>
+    <div><span class="stat-val">${stats.avgWords}</span><span class="stat-lbl">avg words</span></div>
+  `;
+
+  // Group by date
+  const byDate = {};
+  for (const e of allEntries) {
+    if (!byDate[e.date]) byDate[e.date] = {};
+    byDate[e.date][e.type] = e;
+  }
+  const dates = Object.keys(byDate).sort();
+  const labels = dates.map(fmtDate);
+  const mornScores = dates.map(d => byDate[d].morning ? moodScore(byDate[d].morning.text) : null);
+  const eveScores = dates.map(d => byDate[d].evening ? moodScore(byDate[d].evening.text) : null);
+
+  if (moodInst) moodInst.destroy();
+  moodInst = new Chart(document.getElementById('moodChart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Morning', data: mornScores, borderColor: '#c0c0c0', backgroundColor: 'transparent', pointBackgroundColor: '#c0c0c0', borderWidth: 1.5, pointRadius: 3, tension: 0.35, spanGaps: true },
+        { label: 'Evening', data: eveScores, borderColor: '#1a1a1a', backgroundColor: 'transparent', pointBackgroundColor: '#1a1a1a', borderWidth: 1.5, pointRadius: 3, tension: 0.35, spanGaps: true }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: '#1a1a1a', font: { family: '-apple-system', size: 12 }, boxWidth: 10 } } },
+      scales: {
+        x: { ticks: { color: '#aaa', font: { family: '-apple-system', size: 11 }, maxRotation: 45 }, grid: { display: false } },
+        y: { min: -5, max: 5, ticks: { color: '#aaa', font: { family: '-apple-system', size: 11 }, stepSize: 1 }, grid: { color: '#f5f5f5', drawBorder: false } }
+      }
+    }
+  });
+
+  const words = topWords(allEntries);
+  if (wordInst) wordInst.destroy();
+  wordInst = new Chart(document.getElementById('wordChart'), {
+    type: 'bar',
+    data: {
+      labels: words.map(w => w[0]),
+      datasets: [{ data: words.map(w => w[1]), backgroundColor: '#1a1a1a', borderRadius: 4, borderSkipped: false }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#aaa', font: { family: '-apple-system', size: 11 } }, grid: { display: false } },
+        y: { ticks: { color: '#aaa', font: { family: '-apple-system', size: 11 } }, grid: { color: '#f5f5f5', drawBorder: false } }
+      }
+    }
+  });
+}
+
+async function init() {
+  const res = await fetch('/api/entries');
+  allEntries = await res.json();
+  renderList();
+  if (allEntries.length > 0) {
+    const first = allEntries[0];
+    show(first.date, first.type);
+  }
+}
+init();
+</script>
+</body>
+</html>
